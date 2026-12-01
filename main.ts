@@ -5,7 +5,7 @@
 // dossier.json built from what landed there, so the dossier always matches
 // the files actually handed in.
 
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -30,8 +30,13 @@ const caps = {
 };
 
 // Start from a clean hand-in directory, so nothing stale survives.
-rmSync(handInDir, { recursive: true, force: true });
+// Never delete, rename or chmod the output directory itself: the grader
+// mounts it root-owned and the program cannot remove it (EACCES/EPERM).
+// Ensure it exists, then remove only the entries inside it.
 mkdirSync(handInDir, { recursive: true });
+for (const entry of readdirSync(handInDir)) {
+  rmSync(join(handInDir, entry), { recursive: true, force: true });
+}
 
 // The game and its screenshots, copied as they are.
 for (const folder of ['game', 'screenshots']) {
