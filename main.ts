@@ -1,23 +1,27 @@
-// EMBERFALL — the hand-in program for make.fun (Node 22, standard library
-// only). The game itself is the static site in game/; this program copies
-// game/ and screenshots/ into the output directory and writes dossier.json
-// with the kit's vendored buildDossier, byte for byte as the gate expects.
-// Run it locally the same way the grader does:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
-// Play the game with `node serve.ts` (http://localhost:8080).
+// EMBERFALL — the hand-in program for best-survival-game-20261130-2200.
+//
+// It stages the finished game into the output directory and writes the
+// dossier the judges read: game/ and screenshots/ copied verbatim, then
+// dossier.json built from what landed there, so the dossier always matches
+// the files actually handed in.
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+import { buildDossier } from './vendor/makefun-game.ts';
 
-// The gate's caps for a game entry: dossier text budget, at most 4
-// screenshots of 256 KiB, at most 993 files / 48 MiB under game/, and no
-// path under game/ longer than 1000 bytes.
-const caps: DossierCaps = {
+// Where the entry lives on disk: the repository root, beside this file.
+const repoRoot = dirname(fileURLToPath(import.meta.url));
+
+// Where the hand-in goes: the platform's /output, or MAKEFUN_OUTPUT_DIR
+// when run outside the grader.
+const handInDir = resolve(process.env.MAKEFUN_OUTPUT_DIR || '/output');
+
+// The caps this bounty gates on (competition.yaml): the dossier text holds
+// 160 KiB, at most 4 screenshots of 256 KiB each, game/ at most 993
+// entries and 48 MiB, every path at most 1,000 UTF-8 bytes.
+const caps = {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
   game_max_files: 993,
@@ -25,18 +29,17 @@ const caps: DossierCaps = {
   game_path_max_bytes: 1000,
 };
 
-mkdirSync(out, { recursive: true });
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) {
-  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+// Start from a clean hand-in directory, so nothing stale survives.
+rmSync(handInDir, { recursive: true, force: true });
+mkdirSync(handInDir, { recursive: true });
+
+// The game and its screenshots, copied as they are.
+for (const folder of ['game', 'screenshots']) {
+  cpSync(join(repoRoot, folder), join(handInDir, folder), { recursive: true });
+  console.log(`EMBERFALL: staged ${folder}/ into ${handInDir}`);
 }
 
-try {
-  writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
-  console.log('main.ts: dossier.json written for EMBERFALL');
-} catch (err) {
-  if (!(err instanceof DossierError)) throw err;
-  console.error(`main.ts: the dossier was refused: ${err.message}`);
-  process.exitCode = 1;
-}
+// The dossier, built from the staged copy so it matches byte for byte.
+const dossier = buildDossier(handInDir, caps);
+writeFileSync(join(handInDir, 'dossier.json'), dossier);
+console.log(`EMBERFALL: wrote dossier.json (${dossier.length} bytes) — hand-in ready in ${handInDir}`);
